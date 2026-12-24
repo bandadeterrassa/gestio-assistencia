@@ -2030,6 +2030,9 @@ const ARX = {"css": "#arxiu-layer *:where(:not(svg,svg *)),#arxiu-layer *::befor
 // Qui no és a la plantilla es desa com a «ext:Nom» al mateix camp d'usuari
 const accExt = m => m && String(m.user || '').startsWith('ext:') ? m.user.slice(4) : '';
 const accWho = m => { if (accExt(m)) return accExt(m) + ' (extern)'; const u = userById(m.user); return u ? u.name : 'Extern'; };
+// Sense projecte: els moviments s'agrupen pel seu tipus
+const accKey = m => m.proj || 't:' + (m.type || 'Altres');
+const accNoPj = m => `<span class="pj alt">${esc(m.type || 'Altres')}</span>`;
 const accOK = u => !!u && (hasRole(u, 'board') || hasRole(u, 'admin'));
 const ACC = { ready: false, persist: false, opening: 0, startMonth: 9, types: [], movs: [], season: null, q: '', n: 5, open: null };
 const accToday = () => new Date().toISOString().slice(0, 10);
@@ -2053,7 +2056,7 @@ const accIc = {
 
 function accInit() {
   if (ACC.ready) return; ACC.ready = true;
-  ACC.types = ['Impressió', 'Quotes', 'Subvenció', 'Actuació', 'Salari director', 'Banc', 'Aliment', 'Altres'].map(n => ({ id: newId(), name: n, arch: false }));
+  ACC.types = ['Entrades', 'Subvencions i quotes', 'Salari', 'Concerts', 'Social', 'Gestió', 'Altres'].map(n => ({ id: newId(), name: n, arch: false }));
   if (TOKEN === 'prova') return accSeed();
   ACC.p = accLoad();
 }
@@ -2062,12 +2065,12 @@ function accSeed() {
   const P = S.projects, a = (P[0] || {}).id || '', b = (P[1] || P[0] || {}).id || '', t = n => n;
   ACC.opening = 1070;
   ACC.movs = [
-    ['2026-12-22', 'Lloguer de l’equip de so', -134, 'Altres', a], ['2026-12-19', 'Aigües per al concert', -23.4, 'Aliment', a],
-    ['2026-12-12', 'Lloguer de timbales', -180, 'Altres', a], ['2026-12-03', 'Impressió de cartells', -96.5, 'Impressió', a],
-    ['2026-12-01', 'Comissió del compte', -4.5, 'Banc', ''], ['2026-11-28', 'Esmorzar de grup', -38.2, 'Aliment', ''],
-    ['2026-11-20', 'Actuació', 450, 'Actuació', b], ['2026-11-10', 'Quotes de novembre', 640, 'Quotes', ''],
-    ['2026-10-15', 'Subvenció Ajuntament', 1500, 'Subvenció', ''], ['2026-10-02', 'Partitures noves', -72, 'Altres', a],
-    ['2026-05-16', 'Actuació de primavera', 300, 'Actuació', ''], ['2026-05-10', 'Lloguer de la sala', -120, 'Altres', ''],
+    ['2026-12-22', 'Lloguer de l’equip de so', -134, 'Altres', a], ['2026-12-19', 'Aigües per al concert', -23.4, 'Social', a],
+    ['2026-12-12', 'Lloguer de timbales', -180, 'Altres', a], ['2026-12-03', 'Impressió de cartells', -96.5, 'Concerts', a],
+    ['2026-12-01', 'Comissió del compte', -4.5, 'Gestió', ''], ['2026-11-28', 'Esmorzar de grup', -38.2, 'Social', ''],
+    ['2026-11-20', 'Actuació', 450, 'Entrades', b], ['2026-11-10', 'Quotes de novembre', 640, 'Subvencions i quotes', ''],
+    ['2026-10-15', 'Subvenció Ajuntament', 1500, 'Subvencions i quotes', ''], ['2026-10-02', 'Partitures noves', -72, 'Altres', a],
+    ['2026-05-16', 'Actuació de primavera', 300, 'Entrades', ''], ['2026-05-10', 'Lloguer de la sala', -120, 'Altres', ''],
   ].map(r => ({ id: newId(), date: r[0], concept: r[1], amount: r[2], type: r[3], proj: r[4], user: '', voided: false }));
   ACC.movs.push({ id: newId(), date: '2026-12-21', concept: 'Pinces per als faristols', amount: -18.9, type: 'Altres', proj: a, user: (S.users.find(u => hasRole(u, 'board')) || {}).id || '', voided: false, pending: true });
 }
@@ -2111,7 +2114,7 @@ function accPaid(id) {
 /* ---------- vista ---------- */
 const accRow = (m, full) => {
   const p = anyProj(m.proj);
-  return `<div class="accmv" data-acc="det" data-id="${m.id}" role="button" tabindex="0"><div class="m"><div class="c">${esc(m.concept)}</div><div class="s">${full ? (p ? pj(p) : '<span class="pj alt">Altres</span>') : ''}<span>${accDt(m.date)}</span></div></div><b class="${m.amount > 0 ? 'aok' : 'ano'}">${accSg(m.amount)}</b></div>`;
+  return `<div class="accmv" data-acc="det" data-id="${m.id}" role="button" tabindex="0"><div class="m"><div class="c">${esc(m.concept)}</div><div class="s">${full ? (p ? pj(p) : accNoPj(m)) : ''}<span>${accDt(m.date)}</span></div></div><b class="${m.amount > 0 ? 'aok' : 'ano'}">${accSg(m.amount)}</b></div>`;
 };
 /** Moviments d'un projecte sumats per tipus: despeses i ingressos a part; cada tipus es desplega. */
 const accByType = (k, l) => [['Despeses', l.filter(m => m.amount < 0)], ['Ingressos', l.filter(m => m.amount > 0)]].filter(x => x[1].length).map(([title, x]) => {
@@ -2132,15 +2135,16 @@ function viewAccounts() {
   if (!accOK(me())) return '<div class="accl"><b>Zona restringida</b><br>Només la Junta i l’administració poden veure els comptes.</div>';
   const sea = ACC.season || accSeason(accToday()), L = accLive();
   const bal = ACC.opening + accSum(ACC.movs.filter(m => !m.voided && !m.pending));
-  const keys = [...new Set(L.map(m => m.proj || '_'))].sort((a, b) => (a === '_') - (b === '_'));
+  const rank = k => k.startsWith('t:') ? 1 + ACC.types.findIndex(t => 't:' + t.name === k) + (k === 't:Altres' ? 1000 : 0) : 0;
+  const keys = [...new Set(L.map(accKey))].sort((a, b) => rank(a) - rank(b));
   const grp = keys.map(k => {
-    const p = anyProj(k), l = accSort(L.filter(m => (m.proj || '_') === k)), o = ACC.open === k;
-    const name = k === '_' ? 'Altres' : (p ? p.name : 'Projecte eliminat');
-    return `<div class="accg ${k === '_' ? 'nc' : ''}">${k === '_' ? '' : `<i class="par" style="--c:${okColor(p && p.color)}"></i>`}<button class="accgh" data-acc="open" data-k="${esc(k)}" aria-expanded="${o}"><div class="m"><b>${esc(name)}</b><small>${l.length} moviment${l.length > 1 ? 's' : ''}</small></div><b class="${accSum(l) > 0 ? 'aok' : 'ano'}">${accSg(accSum(l))}</b><span class="accch ${o ? 'up' : ''}">${accIc.d}</span></button>${o ? `<div class="accgb"><div class="accsw" role="group" aria-label="Vista del projecte">${[['mov', 'Moviments'], ['tip', 'Per tipus']].map(([v, t]) => `<button data-acc="mode" data-v="${v}" aria-pressed="${(ACC.mode || 'mov') === v}">${t}</button>`).join('')}</div>${ACC.mode === 'tip' ? accByType(k, l) : l.map(m => accRow(m, false)).join('')}</div>` : ''}</div>`;
+    const p = anyProj(k), l = accSort(L.filter(m => accKey(m) === k)), o = ACC.open === k, free = k.startsWith('t:');
+    const name = free ? k.slice(2) : (p ? p.name : 'Projecte eliminat');
+    return `<div class="accg ${free ? 'nc' : ''}">${free ? '' : `<i class="par" style="--c:${okColor(p && p.color)}"></i>`}<button class="accgh" data-acc="open" data-k="${esc(k)}" aria-expanded="${o}"><div class="m"><b>${esc(name)}</b><small>${l.length} moviment${l.length > 1 ? 's' : ''}</small></div><b class="${accSum(l) > 0 ? 'aok' : 'ano'}">${accSg(accSum(l))}</b><span class="accch ${o ? 'up' : ''}">${accIc.d}</span></button>${o ? `<div class="accgb">${free ? '' : `<div class="accsw" role="group" aria-label="Vista del projecte">${[['mov', 'Moviments'], ['tip', 'Per tipus']].map(([v, t]) => `<button data-acc="mode" data-v="${v}" aria-pressed="${(ACC.mode || 'mov') === v}">${t}</button>`).join('')}</div>`}${!free && ACC.mode === 'tip' ? accByType(k, l) : l.map(m => accRow(m, false)).join('')}</div>` : ''}</div>`;
   }).join('');
   const note = !ACC.persist && TOKEN !== 'prova' ? '<div class="accnote">Els comptes encara no estan connectats a la base de dades: el que hi escriguis ara no es desarà.</div>' : '';
   const pend = accSort(ACC.movs.filter(m => !m.voided && m.pending));
-  const pbox = !pend.length ? '' : `<div class="h">Pendents de transferència<small>${pend.length}</small></div><div class="hr2"></div>${pend.map(m => { const u = userById(m.user); const p = anyProj(m.proj); return `<div class="accpend"><button class="circb ok accok" data-acc="paid" data-id="${m.id}" aria-label="Marca ${esc(m.concept)} com a feta" title="Marca com a feta">${ico('chk', 18)}</button><div class="accmv" data-acc="det" data-id="${m.id}" role="button" tabindex="0"><div class="m"><div class="c">${esc(m.concept)}</div><div class="s">${p ? pj(p) : '<span class="pj alt">Altres</span>'}<span>${esc(accWho(m))} · ${accDt(m.date)}</span></div></div><b class="ano">${accSg(m.amount)}</b></div></div>`; }).join('')}`;
+  const pbox = !pend.length ? '' : `<div class="h">Pendents de transferència<small>${pend.length}</small></div><div class="hr2"></div>${pend.map(m => { const u = userById(m.user); const p = anyProj(m.proj); return `<div class="accpend"><button class="circb ok accok" data-acc="paid" data-id="${m.id}" aria-label="Marca ${esc(m.concept)} com a feta" title="Marca com a feta">${ico('chk', 18)}</button><div class="accmv" data-acc="det" data-id="${m.id}" role="button" tabindex="0"><div class="m"><div class="c">${esc(m.concept)}</div><div class="s">${p ? pj(p) : accNoPj(m)}<span>${esc(accWho(m))} · ${accDt(m.date)}</span></div></div><b class="ano">${accSg(m.amount)}</b></div></div>`; }).join('')}`;
   if (TOKEN !== 'prova' && (ACC.loading || ACC.err)) return `<div class="acc"><div class="acchd"><h1 class="title">Comptes</h1></div>${ACC.loading ? '<div class="muted">Carregant…</div>'
     : '<div class="accnote" role="alert">No s’han pogut carregar els comptes. Comprova la connexió.</div><button class="btn p sm" data-acc="reload" style="margin-top:12px">Torna-ho a provar</button>'}</div>`;
   const dk = wide();
@@ -2158,7 +2162,7 @@ function accDetail(id) {
   const p = anyProj(m.proj), u = userById(m.user);
   sheet({
     title: 'Detall moviment',
-    body: `<div class="accbig2 ${m.amount > 0 ? 'aok' : 'ano'}">${accSg(m.amount)}</div><div style="text-align:center">${esc(m.concept)}</div><div style="text-align:center;margin:6px 0 8px;min-height:20px">${p ? pj(p) : '<span class="pj alt">Altres</span>'}</div>
+    body: `<div class="accbig2 ${m.amount > 0 ? 'aok' : 'ano'}">${accSg(m.amount)}</div><div style="text-align:center">${esc(m.concept)}</div><div style="text-align:center;margin:6px 0 8px;min-height:20px">${p ? pj(p) : accNoPj(m)}</div>
       <div class="accdl"><span>Data</span><span>${+m.date.slice(8)} ${accMes[+m.date.slice(5, 7) - 1]} ${m.date.slice(0, 4)}</span></div>
       <div class="accdl"><span>Tipus</span><span>${esc(m.type)}</span></div>
       <div class="accdl"><span>Usuari</span><span>${esc(accWho(m))}</span></div>
@@ -2170,13 +2174,13 @@ function accDetail(id) {
 function accEdit(id) {
   const m = id ? ACC.movs.find(x => x.id === id) : null; let kind = !m || m.amount < 0 ? 'out' : 'in';
   const opts = (arr, sel) => arr.map(([v, t]) => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(t)}</option>`).join('');
-  // Els projectes de la temporada de la DATA del moviment, i sempre el que ja té (encara que sigui d'una altra)
-  const projList = (date, chosen) => {
-    const t = seasonOfDate(date), L = (t ? S.projects.filter(p => projSeason(p) === t) : S.projects).slice().sort((a, b) => projWhen(a).localeCompare(projWhen(b)));
-    const cur = chosen && chosen !== '_' && !L.some(p => p.id === chosen) ? anyProj(chosen) : null;
+  // Només els projectes de la temporada triada a Comptes, i sempre el que el moviment ja té (perquè no es canviï sol)
+  const projList = chosen => {
+    const t = ACC.season || accSeason(accToday()), L = S.projects.filter(p => !seasonList().length || (projSeason(p) || {}).id === t).sort((a, b) => projWhen(a).localeCompare(projWhen(b)));
+    const cur = chosen && !L.some(p => p.id === chosen) ? anyProj(chosen) : null;
     return [...(m ? [] : [['', 'Tria un projecte']]), ...(cur ? [[chosen, cur.name + (projById(chosen) ? '' : ' (arxivat)')]] : []), ...L.map(p => [p.id, projLabel(p)]), ['_', 'Altres · sense projecte']];
   };
-  const projs = projList(m ? m.date : accToday(), m && m.proj);
+  const projs = projList(m && m.proj);
   const ppl = S.users.filter(u => u.active !== false && !hasRole(u, 'admin'));
   const jun = ppl.filter(u => hasRole(u, 'board')).sort(bySurname), band = ppl.filter(u => !hasRole(u, 'board')).sort(bySurname);
   const uopt = arr => arr.map(u => `<option value="${esc(u.id)}" ${m && m.user === u.id ? 'selected' : ''}>${esc(u.name)}</option>`).join('');
@@ -2186,16 +2190,16 @@ function accEdit(id) {
     body: `<div class="accrowc" id="a-kind"><button class="chip ${kind === 'out' ? 'on' : ''}" data-kind="out" type="button"><span class="accsg" style="background:var(--sX)">−</span>Despesa</button><button class="chip ${kind === 'in' ? 'on' : ''}" data-kind="in" type="button"><span class="accsg" style="background:var(--sP)">+</span>Ingrés</button></div>
       <div class="field"><label class="fl" for="a-amt">Import</label><input class="inp accamt" id="a-amt" inputmode="decimal" placeholder="0,00 €" value="${m ? String(Math.abs(m.amount)).replace('.', ',') : ''}"></div>
       <div class="field"><label class="fl" for="a-con">Concepte</label><input class="inp" id="a-con" placeholder="Descripció" value="${m ? esc(m.concept) : ''}"></div>
+      <div class="field"><label class="fl" for="a-user">Usuari</label><select class="inp" id="a-user">${userOpts}</select></div>
+      <div class="field" id="a-extbox" ${m && m.user && !accExt(m) ? 'hidden' : ''}><label class="fl" for="a-ext">Nom o entitat</label><input class="inp" id="a-ext" list="a-extl" autocomplete="off" placeholder="Opcional" value="${esc(accExt(m))}"><datalist id="a-extl">${[...new Set(ACC.movs.map(accExt).filter(Boolean))].sort().map(n => `<option value="${esc(n)}"></option>`).join('')}</datalist></div>
       <label class="toggle-row accpt" id="a-pbox" ${kind === 'out' ? '' : 'hidden'}><span><b>Pendent de transferència</b><br><span class="muted">El tresorer la revisarà. Envia-li abans els tiquets.</span></span><input type="checkbox" id="a-pend" ${m && m.pending ? 'checked' : ''}></label>
       <div class="field"><label class="fl" for="a-type">Tipus</label><select class="inp" id="a-type">${opts(accTypeNames(m && m.type).map(n => [n, n]), m ? m.type : ACC.types.find(t => !t.arch).name)}</select></div>
       <div class="field"><label class="fl" for="a-proj">Projecte</label><select class="inp" id="a-proj">${opts(projs, m ? (m.proj || '_') : '')}</select></div>
-      <div class="accrowc two"><div class="field"><label class="fl" for="a-date">Data</label><input class="inp" id="a-date" type="date" value="${m ? m.date : accToday()}"></div><div class="field"><label class="fl" for="a-user">Usuari</label><select class="inp" id="a-user">${userOpts}</select></div></div>
-      <div class="field" id="a-extbox" ${m && m.user && !accExt(m) ? 'hidden' : ''}><label class="fl" for="a-ext">Nom o entitat</label><input class="inp" id="a-ext" list="a-extl" autocomplete="off" placeholder="Opcional" value="${esc(accExt(m))}"><datalist id="a-extl">${[...new Set(ACC.movs.map(accExt).filter(Boolean))].sort().map(n => `<option value="${esc(n)}"></option>`).join('')}</datalist></div>
+      <div class="field"><label class="fl" for="a-date">Data</label><input class="inp" id="a-date" type="date" value="${m ? m.date : accToday()}"></div>
       <button class="btn p" data-act="sheet-save" style="width:100%;margin-top:18px">${m ? 'Desa els canvis' : 'Desa'}</button>
       ${m ? `<button class="btn accdel" data-acc="void" data-id="${m.id}" style="width:100%;margin-top:10px">Elimina el moviment</button>` : ''}`,
   });
   $('#a-kind').addEventListener('click', e => { const b = e.target.closest('[data-kind]'); if (!b) return; kind = b.dataset.kind; $$('#a-kind .chip').forEach(c => c.classList.toggle('on', c.dataset.kind === kind)); $('#a-pbox').hidden = kind !== 'out'; });
-  $('#a-date').addEventListener('change', e => { const sel = $('#a-proj'), v = sel.value; sel.innerHTML = opts(projList(e.target.value || accToday(), v), v); });
   const extShow = () => { $('#a-extbox').hidden = !!$('#a-user').value; };
   $('#a-user').addEventListener('change', extShow);
   $('#a-pend').addEventListener('change', e => { const sel = $('#a-user'); if (e.target.checked && !sel.value && !$('#a-ext').value.trim() && [...sel.options].some(o => o.value === ME)) { sel.value = ME; extShow(); } });
