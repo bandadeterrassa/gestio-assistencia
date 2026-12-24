@@ -888,6 +888,7 @@ button.btn[style*="height:40px"]{height:44px!important}
 .accmv .s{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:12px;color:var(--ink2)}
 .accmv .pj{height:19px;padding:0 8px;font-size:11px}
 .accc{background:#fff;border-radius:20px;padding:0 14px;margin-top:8px}
+.acc2c{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:36px;align-items:start}
 .accq{margin:16px 0 4px;border-radius:24px;padding:0 18px;height:48px}
 .accmore{display:block;width:100%;height:46px;border-radius:23px;border:1.5px solid var(--rule);text-align:center;font-weight:700;margin:10px 0 4px}
 .accadd{position:sticky;bottom:calc(env(safe-area-inset-bottom,0px) + 14px);width:100%;height:62px;border-radius:31px;font-size:17px;margin-top:18px;box-shadow:0 10px 26px rgba(15,34,54,.32);z-index:5}
@@ -2128,7 +2129,9 @@ const accByType = (k, l) => [['Despeses', l.filter(m => m.amount < 0)], ['Ingres
 const accLive = () => { const sea = ACC.season || accSeason(accToday()); return ACC.movs.filter(m => !m.voided && !m.pending && accSeason(m.date) === sea); };
 function accList(L) {
   const q = accNorm(ACC.q), l = accSort(L).filter(m => accNorm(m.concept).includes(q));
-  return `<div class="accc">${l.slice(0, ACC.n).map(m => accRow(m, true)).join('') || '<div class="accmv"><div class="m">Cap moviment</div></div>'}</div>${l.length > ACC.n ? '<button class="accmore" data-acc="more">Carrega’n més</button>' : ''}`;
+  const dk = wide(), n = dk ? ACC.n * 2 : ACC.n, v = l.slice(0, n), box = x => `<div class="accc">${x.map(m => accRow(m, true)).join('')}</div>`, h = Math.ceil(v.length / 2);
+  const rows = !v.length ? '<div class="accc"><div class="accmv"><div class="m">Cap moviment</div></div></div>' : dk ? `<div class="acc2c">${box(v.slice(0, h))}${v.length > h ? box(v.slice(h)) : ''}</div>` : box(v);
+  return `${rows}${l.length > n ? '<button class="accmore" data-acc="more">Carrega’n més</button>' : ''}`;
 }
 function viewAccounts() {
   accInit();
@@ -2137,23 +2140,29 @@ function viewAccounts() {
   const bal = ACC.opening + accSum(ACC.movs.filter(m => !m.voided && !m.pending));
   const rank = k => k.startsWith('t:') ? 1 + ACC.types.findIndex(t => 't:' + t.name === k) + (k === 't:Altres' ? 1000 : 0) : 0;
   const keys = [...new Set(L.map(accKey))].sort((a, b) => rank(a) - rank(b));
-  const grp = keys.map(k => {
+  const card = k => {
     const p = anyProj(k), l = accSort(L.filter(m => accKey(m) === k)), o = ACC.open === k, free = k.startsWith('t:');
     const name = free ? k.slice(2) : (p ? p.name : 'Projecte eliminat');
     return `<div class="accg ${free ? 'nc' : ''}">${free ? '' : `<i class="par" style="--c:${okColor(p && p.color)}"></i>`}<button class="accgh" data-acc="open" data-k="${esc(k)}" aria-expanded="${o}"><div class="m"><b>${esc(name)}</b><small>${l.length} moviment${l.length > 1 ? 's' : ''}</small></div><b class="${accSum(l) > 0 ? 'aok' : 'ano'}">${accSg(accSum(l))}</b><span class="accch ${o ? 'up' : ''}">${accIc.d}</span></button>${o ? `<div class="accgb">${free ? '' : `<div class="accsw" role="group" aria-label="Vista del projecte">${[['mov', 'Moviments'], ['tip', 'Per tipus']].map(([v, t]) => `<button data-acc="mode" data-v="${v}" aria-pressed="${(ACC.mode || 'mov') === v}">${t}</button>`).join('')}</div>`}${!free && ACC.mode === 'tip' ? accByType(k, l) : l.map(m => accRow(m, false)).join('')}</div>` : ''}</div>`;
-  }).join('');
+  };
+  const gp = keys.filter(k => !k.startsWith('t:')).map(card).join(''), gx = keys.filter(k => k.startsWith('t:')).map(card).join('');
+  const none = '<div class="muted">Encara no hi ha moviments en aquesta temporada.</div>';
   const note = !ACC.persist && TOKEN !== 'prova' ? '<div class="accnote">Els comptes encara no estan connectats a la base de dades: el que hi escriguis ara no es desarà.</div>' : '';
   const pend = accSort(ACC.movs.filter(m => !m.voided && m.pending));
   const pbox = !pend.length ? '' : `<div class="h">Pendents de transferència<small>${pend.length}</small></div><div class="hr2"></div>${pend.map(m => { const u = userById(m.user); const p = anyProj(m.proj); return `<div class="accpend"><button class="circb ok accok" data-acc="paid" data-id="${m.id}" aria-label="Marca ${esc(m.concept)} com a feta" title="Marca com a feta">${ico('chk', 18)}</button><div class="accmv" data-acc="det" data-id="${m.id}" role="button" tabindex="0"><div class="m"><div class="c">${esc(m.concept)}</div><div class="s">${p ? pj(p) : accNoPj(m)}<span>${esc(accWho(m))} · ${accDt(m.date)}</span></div></div><b class="ano">${accSg(m.amount)}</b></div></div>`; }).join('')}`;
   if (TOKEN !== 'prova' && (ACC.loading || ACC.err)) return `<div class="acc"><div class="acchd"><h1 class="title">Comptes</h1></div>${ACC.loading ? '<div class="muted">Carregant…</div>'
     : '<div class="accnote" role="alert">No s’han pogut carregar els comptes. Comprova la connexió.</div><button class="btn p sm" data-acc="reload" style="margin-top:12px">Torna-ho a provar</button>'}</div>`;
   const dk = wide();
-  return `<div class="acc"><div class="acchd"><h1 class="title">Comptes</h1><button class="btn p sm" data-acc="new">+ Moviment</button></div>${note}${dk ? '<div class="dk2"><div>' : ''}
+  const projH = `<div class="h">Projectes</div><div class="hr2"></div>`;
+  const othH = `<div class="h">Altres</div><div class="hr2"></div>`, oth = gx || '<div class="muted">Cap moviment.</div>';
+  // Mòbil: un bloc sota l'altre; ordinador: de costat
+  const cards = dk ? `<div class="dk2 eq"><div>${projH}${gp || none}</div><div>${othH}${oth}</div></div>` : `${projH}${gp || none}${othH}${oth}`;
+  return `<div class="acc"><div class="acchd"><h1 class="title">Comptes</h1><button class="btn p sm" data-acc="new">+ Moviment</button></div>${note}
     <div class="acchead"><div class="accrow"><small>Saldo disponible</small><button class="chip accchip" data-acc="sea" aria-label="Temporada ${esc(sea)}. Canvia-la">${esc(sea)} ${chv('color:#fff')}</button></div><div class="accbig">${accEur(bal)}</div></div>
-    ${pbox}<div class="h">Projectes</div><div class="hr2"></div>${grp || '<div class="muted">Encara no hi ha moviments en aquesta temporada.</div>'}
-    ${dk ? '</div><div>' : ''}<div class="h">Últims moviments</div><div class="hr2"></div>
+    ${pbox}${cards}
+    <div class="h">Últims moviments</div><div class="hr2"></div>
     <input class="inp accq" type="search" data-acc-q placeholder="Cerca per concepte" value="${esc(ACC.q)}" aria-label="Cerca per concepte">
-    <div id="acc-list">${accList(L)}</div>${dk ? '</div></div>' : ''}</div>`;
+    <div id="acc-list">${accList(L)}</div></div>`;
 }
 
 /* ---------- fulls ---------- */
