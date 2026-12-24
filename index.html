@@ -2047,7 +2047,9 @@ const accSum = a => a.reduce((s, m) => s + m.amount, 0);
 const accSort = a => [...a].sort((x, y) => y.date.localeCompare(x.date) || ACC.movs.indexOf(y) - ACC.movs.indexOf(x));
 /** Temporada d'una data: comença el mes configurat (per defecte setembre). */
 const accSeason = d => { const t = seasonList().length && seasonOfDate(d); if (t) return t.id; const y = +d.slice(0, 4), m = +d.slice(5, 7), s = ACC.startMonth; if (s === 1) return String(y); const y0 = m >= s ? y : y - 1; return y0 + '-' + String(y0 + 1).slice(2); };
-const accSeasons = () => seasonList().length ? [...new Set([...seasonList().map(x => x.id), ...ACC.movs.filter(m => !m.voided).map(m => accSeason(m.date))])].sort().reverse() : [...new Set([accSeason(accToday()), ...ACC.movs.filter(m => !m.voided).map(m => accSeason(m.date))])].sort().reverse();
+// Un moviment amb projecte compta a la temporada del projecte (encara que es cobri més tard); sense projecte, la de la data
+const movSeason = m => { const p = m.proj && anyProj(m.proj), t = p && seasonList().length && projSeason(p); return t ? t.id : accSeason(m.date); };
+const accSeasons = () => seasonList().length ? [...new Set([...seasonList().map(x => x.id), ...ACC.movs.filter(m => !m.voided).map(movSeason)])].sort().reverse() : [...new Set([accSeason(accToday()), ...ACC.movs.filter(m => !m.voided).map(movSeason)])].sort().reverse();
 const accIc = {
   l: '<svg class="ico" viewBox="0 0 24 24" style="width:20px;height:20px"><path d="M15 6l-6 6 6 6"/></svg>',
   d: '<svg class="ico" viewBox="0 0 24 24" style="width:18px;height:18px"><path d="M6 9l6 6 6-6"/></svg>',
@@ -2126,7 +2128,7 @@ const accByType = (k, l) => [['Despeses', l.filter(m => m.amount < 0)], ['Ingres
     return `<div class="accty"><button class="accty-b" data-acc="sub" data-k="${esc(id)}" aria-expanded="${o}"><span class="accty-r"><span class="n">${esc(g.t)}</span><b class="${accSum(g.l) > 0 ? 'aok' : 'ano'}">${accSg(accSum(g.l))}</b><span class="accch ${o ? 'up' : ''}">${accIc.d}</span></span></button>${o ? `<div class="accty-l">${g.l.map(m => accRow(m, false)).join('')}</div>` : ''}</div>`;
   }).join('');
 }).join('');
-const accLive = () => { const sea = ACC.season || accSeason(accToday()); return ACC.movs.filter(m => !m.voided && !m.pending && accSeason(m.date) === sea); };
+const accLive = () => { const sea = ACC.season || accSeason(accToday()); return ACC.movs.filter(m => !m.voided && !m.pending && movSeason(m) === sea); };
 function accList(L) {
   const q = accNorm(ACC.q), l = accSort(L).filter(m => accNorm(m.concept).includes(q));
   const dk = wide(), n = dk ? ACC.n * 2 : ACC.n, v = l.slice(0, n), box = x => `<div class="accc">${x.map(m => accRow(m, true)).join('')}</div>`, h = Math.ceil(v.length / 2);
@@ -2230,13 +2232,13 @@ function accExport() {
   sheet({ title: 'Exporta a Excel', body: `<ul class="picklist"><li><button data-acc="csv" data-k="t"><span>Temporada ${esc(sea)}</span></button></li><li><button data-acc="csv" data-k="a"><span>Totes les temporades</span></button></li></ul>` });
 }
 function accCsv(k) {
-  const sea = ACC.season || accSeason(accToday()), L = accSort(ACC.movs.filter(m => (k === 'a' || !m.voided) && (k === 'a' || accSeason(m.date) === sea))), f = n => String(n).replace('.', ',');
+  const sea = ACC.season || accSeason(accToday()), L = accSort(ACC.movs.filter(m => (k === 'a' || !m.voided) && (k === 'a' || movSeason(m) === sea))), f = n => String(n).replace('.', ',');
   const q = v => { const x = String(v ?? ''); return /[;"\r\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; };
   const pn = m => { const p = anyProj(m.proj); return m.proj ? (p ? p.name : '—') : 'Altres'; };
   let t = 'Id;Data;Concepte;Import;Tipus;Projecte;Usuari;Anul·lat;Pendent\n' + L.map(m => [m.id, m.date, m.concept, f(m.amount), m.type, pn(m), accWho(m), m.voided ? 'Sí' : '', m.pending ? 'Sí' : ''].map(q).join(';')).join('\n');
   if (k !== 'a') {
     const V = L.filter(m => !m.voided && !m.pending);
-    t += '\n\nResum per projecte\nTemporada;Projecte;Import\n' + [...new Set(V.map(m => accSeason(m.date) + '|' + pn(m)))].map(x => { const [se, p] = x.split('|'); return se + ';' + p + ';' + f(accSum(V.filter(m => accSeason(m.date) === se && pn(m) === p))); }).join('\n');
+    t += '\n\nResum per projecte\nTemporada;Projecte;Import\n' + [...new Set(V.map(m => movSeason(m) + '|' + pn(m)))].map(x => { const [se, p] = x.split('|'); return se + ';' + p + ';' + f(accSum(V.filter(m => movSeason(m) === se && pn(m) === p))); }).join('\n');
   }
   const a = document.createElement('a'); a.href = 'data:text/csv;charset=utf-8,\ufeff' + encodeURIComponent(t); a.download = 'comptes-' + (k === 'a' ? 'totes' : sea) + '.csv'; a.click(); closeSheet();
 }
