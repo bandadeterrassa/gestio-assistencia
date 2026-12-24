@@ -2166,7 +2166,13 @@ function accDetail(id) {
 function accEdit(id) {
   const m = id ? ACC.movs.find(x => x.id === id) : null; let kind = !m || m.amount < 0 ? 'out' : 'in';
   const opts = (arr, sel) => arr.map(([v, t]) => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(t)}</option>`).join('');
-  const projs = [...(m ? [] : [['', 'Tria un projecte']]), ...projectsOrdered().map(p => [p.id, p.name]), ...(m && m.proj && !projById(m.proj) && anyProj(m.proj) ? [[m.proj, anyProj(m.proj).name + ' (arxivat)']] : []), ['_', 'Altres · sense projecte']];
+  // Els projectes de la temporada de la DATA del moviment, i sempre el que ja té (encara que sigui d'una altra)
+  const projList = (date, chosen) => {
+    const t = seasonOfDate(date), L = (t ? S.projects.filter(p => projSeason(p) === t) : S.projects).slice().sort((a, b) => projWhen(a).localeCompare(projWhen(b)));
+    const cur = chosen && chosen !== '_' && !L.some(p => p.id === chosen) ? anyProj(chosen) : null;
+    return [...(m ? [] : [['', 'Tria un projecte']]), ...(cur ? [[chosen, cur.name + (projById(chosen) ? '' : ' (arxivat)')]] : []), ...L.map(p => [p.id, projLabel(p)]), ['_', 'Altres · sense projecte']];
+  };
+  const projs = projList(m ? m.date : accToday(), m && m.proj);
   const ppl = S.users.filter(u => u.active !== false && !hasRole(u, 'admin'));
   const jun = ppl.filter(u => hasRole(u, 'board')).sort(bySurname), band = ppl.filter(u => !hasRole(u, 'board')).sort(bySurname);
   const uopt = arr => arr.map(u => `<option value="${esc(u.id)}" ${m && m.user === u.id ? 'selected' : ''}>${esc(u.name)}</option>`).join('');
@@ -2184,6 +2190,7 @@ function accEdit(id) {
       ${m ? `<button class="btn accdel" data-acc="void" data-id="${m.id}" style="width:100%;margin-top:10px">Elimina el moviment</button>` : ''}`,
   });
   $('#a-kind').addEventListener('click', e => { const b = e.target.closest('[data-kind]'); if (!b) return; kind = b.dataset.kind; $$('#a-kind .chip').forEach(c => c.classList.toggle('on', c.dataset.kind === kind)); $('#a-pbox').hidden = kind !== 'out'; });
+  $('#a-date').addEventListener('change', e => { const sel = $('#a-proj'), v = sel.value; sel.innerHTML = opts(projList(e.target.value || accToday(), v), v); });
   $('#a-pend').addEventListener('change', e => { const sel = $('#a-user'); if (e.target.checked && !sel.value && [...sel.options].some(o => o.value === ME)) sel.value = ME; });
   sheetSave = () => {
     const v = parseAmt($('#a-amt').value);
