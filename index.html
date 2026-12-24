@@ -1316,7 +1316,9 @@ const roleBadges = u => rolesOf(u).slice().sort((a, b) => ROLES[b].level - ROLES
 /** Director i administrador no computen al cens d'assistència. */
 /** Un músic pot no tocar una temporada: `u.seasons` és la llista de temporades on hi és (sense llista = a totes). */
 const inSeasonU = (u, x) => { if (!seasonsOn()) return true; x = x || seasonSel(); return !x || !Array.isArray(u.seasons) || u.seasons.includes(x.id); };
-const inCensus = u => !!u && u.active !== false && !!u.section && !hasRole(u, 'director') && !hasRole(u, 'admin') && inSeasonU(u);
+// Qui ara és inactiu continua sortint a les temporades tancades on estava marcat
+const activeIn = (u, x) => u.active !== false || (!!x && !!seasonCurrent() && x.start < seasonCurrent().start && Array.isArray(u.seasons) && u.seasons.includes(x.id));
+const inCensus = u => !!u && activeIn(u, seasonsOn() ? seasonSel() : null) && !!u.section && !hasRole(u, 'director') && !hasRole(u, 'admin') && inSeasonU(u);
 /** Nom a mostrar com a "secció": la real si en té, o el càrrec (Direcció/Administració) si no. */
 function sectionLabel(u) {
   if (u.section) return SEC[u.section].name;
@@ -1582,7 +1584,9 @@ function excludedFrom(s, u) {
   return ps.every(p => (p.excludedIds || []).includes(u.id));
 }
 /** Qui s'incorpora més tard: les sessions anteriors a la seva data d'inici no li compten (no surt a les llistes ni a cap recompte o estadística). */
-const beforeStart = (s, u) => !!u.countsFrom && s.date < u.countsFrom;
+// «Compta des de» no esborra les temporades anteriors on el músic està marcat
+const beforeStart = (s, u) => { if (!u.countsFrom || s.date >= u.countsFrom) return false; const a = seasonOfDate(s.date), b = seasonOfDate(u.countsFrom);
+  return !(a && b && a.id !== b.id && Array.isArray(u.seasons) && u.seasons.includes(a.id)); };
 /** La quota la veuen i la canvien només la Junta i l'administració, i només té sentit per als músics (no per a direcció/administració sense secció). */
 const canFee = () => level(me()) >= 4;
 /** Exempcions de quota (userId → motiu). Només les carrega la Junta/administració. */
