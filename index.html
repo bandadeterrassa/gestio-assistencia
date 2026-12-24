@@ -1372,53 +1372,90 @@ const statsScope = () => { const u = me(); if (!u) return 'none'; if (level(u) >
    Les temporades velles queden tancades (només lectura): res no s'esborra mai. */
 const seasonsOn = () => TOKEN === 'prova' || Array.isArray(S.config.seasons);
 const seasonList = () => (seasonsOn() && Array.isArray(S.config.seasons) ? S.config.seasons.slice() : []).sort((a, b) => b.start.localeCompare(a.start));   // la més nova primer
-const seasonCurrent = () => seasonList()[0] || null;
+// l'actual la decideix la data d'avui: l'última que ja ha començat
+const seasonCurrent = () => { const L = seasonList(); return L.find(x => x.start <= TODAY) || L[L.length - 1] || null; };
 const seasonOfDate = d => { const L = seasonList(); return L.find(x => x.start <= d) || L[L.length - 1] || null; };
-const seasonSel = () => { const L = seasonList(); return L.find(x => x.id === ui.season) || L[0] || null; };
+const seasonSel = () => seasonList().find(x => x.id === ui.season) || seasonCurrent();
 const seasonEnd = x => { const L = seasonList(), i = L.indexOf(x); return i > 0 ? L[i - 1].start : '9999-12-31'; };   // exclusiva
-const seasonClosed = () => { const x = seasonSel(); return !!x && x !== seasonCurrent(); };
+const seasonClosed = () => { const x = seasonSel(), c = seasonCurrent(); return !!x && !!c && x.start < c.start; };
+const seasonState = x => { const c = seasonCurrent(); return x.id === c.id ? 'Actual' : x.start > c.start ? 'Propera' : 'Tancada'; };
 const inSelSeason = d => { const x = seasonSel(); return !x || (d >= x.start && d < seasonEnd(x)); };
 const projFirstDate = p => { const ss = S.sessions.filter(s => (s.projIds || []).includes(p.id)).map(s => s.date).sort(); return p.from || ss[0] || TODAY; };
 const projSeason = p => seasonOfDate(projFirstDate(p));
 const seasonProjects = () => { const x = seasonSel(); return x ? S.projects.filter(p => projSeason(p) === x) : S.projects; };
 /** Projectes que es poden triar en crear o editar una sessió: els de la temporada actual (i els ja triats). */
-const pickProjects = chosen => { const c = seasonCurrent(); return c ? S.projects.filter(p => projSeason(p) === c || (chosen && chosen.has(p.id))) : S.projects; };
-const nextSeasonName = () => { const c = seasonCurrent(), m = c && /^(\d{4})-(\d{2})$/.exec(c.id); if (m) { const y = +m[1] + 1; return y + '-' + String(y + 1).slice(2); } const y = new Date().getFullYear() - (new Date().getMonth() < 8 ? 1 : 0); return y + '-' + String(y + 1).slice(2); };
+const pickProjects = chosen => { const c = seasonCurrent(); return c ? S.projects.filter(p => projSeason(p).start >= c.start || (chosen && chosen.has(p.id))) : S.projects; };
+const seasonNameOf = d => { const y = +d.slice(0, 4) - (+d.slice(5, 7) < 8 ? 1 : 0); return y + '-' + String(y + 1).slice(2); };
+/** Data proposada: l'1 de setembre del curs actual; si ja hi ha una temporada d'aquest curs, el següent. */
+const nextSeasonStart = () => { const L = seasonList(); let y = +seasonNameOf(TODAY).slice(0, 4); while (L.some(x => x.start >= '1000' && seasonNameOf(x.start) === y + '-' + String(y + 1).slice(2))) y++; return y + '-09-01'; };
 const seasonChip = () => { const x = seasonSel(); return x ? `<button class="chip" data-act="pick-season" aria-label="Temporada ${esc(x.id)}. Canvia-la">${esc(x.id)} ${chv('')}</button>` : ''; };
 const seasonBanner = () => '';
 function seasonPickSheet() {
   const L = seasonList(), sel = seasonSel();
-  sheet({ title: 'Temporada', body: `<ul class="picklist">${L.map((x, i) => `<li><button data-act="season-go" data-id="${esc(x.id)}" aria-current="${x === sel}"><span style="display:flex;flex-direction:column;align-items:flex-start"><span>${esc(x.id)}</span><span class="s13 muted">${i === 0 ? 'Actual' : 'Tancada'}</span></span>${x === sel ? `<span style="color:var(--accent)">${ICON.check}</span>` : ''}</button></li>`).join('')}</ul>` });
+  sheet({ title: 'Temporada', body: `<ul class="picklist">${L.map((x, i) => `<li><button data-act="season-go" data-id="${esc(x.id)}" aria-current="${x === sel}"><span style="display:flex;flex-direction:column;align-items:flex-start"><span>${esc(x.id)}</span><span class="s13 muted">${seasonState(x)}</span></span>${x === sel ? `<span style="color:var(--accent)">${ICON.check}</span>` : ''}</button></li>`).join('')}</ul>` });
 }
+const seasonMusicians = () => S.users.filter(u => u.section && u.active !== false && !hasRole(u, 'director') && !hasRole(u, 'admin'));
+/** La temporada que ara mateix cobreix una data (la veïna de la que s'està creant). */
+const seasonCovering = d => seasonList().length ? seasonOfDate(d) : null;
 function seasonNewSheet() {
   if (!can.appConfig()) return;
-  const c = seasonCurrent();
+  const start = nextSeasonStart();
   sheet({ title: 'Nova temporada',
-    body: `<p class="muted" style="margin:0 0 14px">${c ? `La temporada <b>${esc(c.id)}</b> quedarà tancada: es podrà consultar però no s’hi podrà passar llista. No s’esborra res.` : 'Tot el que hi ha ara passarà a la temporada «Anteriors». No s’esborra res.'}</p>
-      <div class="fl">Nom</div><input class="inp" id="sn-name" value="${esc(nextSeasonName())}" autocomplete="off">
-      <div class="fl" style="margin-top:14px">Comença el dia</div><input class="inp" id="sn-start" type="date" value="${TODAY}">
-      <p class="s13 muted" style="margin:12px 0 0">Els projectes i les sessions es reparteixen per temporada segons la seva data. Les estadístiques es calculen només dins la temporada triada.</p>
-      ${(() => { const us = S.users.filter(u => u.section && u.active !== false && !hasRole(u, 'director') && !hasRole(u, 'admin') && inSeasonU(u, c || undefined)); return us.length ? `<div class="fl" style="margin-top:18px">Qui continua?</div><p class="s13 muted" style="margin:0 0 6px">Desmarca qui no toca aquesta temporada: desapareix de les llistes i de les estadístiques noves, però conserva tot l’historial. Els músics nous els afegiràs després.</p>${SECTIONS.map(sc => { const l = us.filter(u => u.section === sc.id).sort(byInstrumentOrder(sc.id)); return l.length ? `<div class="s13 muted" style="margin:12px 0 2px;font-weight:700">${esc(sc.name)}</div>` + l.map(u => `<label class="ckrow"><input type="checkbox" class="sn-u" data-uid="${u.id}" checked><span>${esc(u.name)}${u.instrument ? ` <span class="muted">· ${esc(u.instrument)}</span>` : ''}</span></label>`).join('') : ''; }).join('')}` : ''; })()}`,
+    body: `<div class="fl">Comença el dia</div><input class="inp" id="sn-start" type="date" value="${start}">
+      <div class="fl" style="margin-top:14px">Nom</div><input class="inp" id="sn-name" value="${esc(seasonNameOf(start))}" autocomplete="off">
+      <p class="muted" id="sn-what" style="margin:12px 0 0"></p>
+      <div id="sn-who"></div>`,
     foot: `<button class="btn p" data-act="season-create" style="width:100%">Crea la temporada</button>` });
+  const inp = $('#sn-start'), name = $('#sn-name');
+  let typed = false, lastKey = null;
+  const draw = () => {
+    const d = inp.value; if (!d) return;
+    if (!typed) name.value = seasonNameOf(d);
+    const c = seasonCurrent(), past = !!c && d < c.start, near = seasonCovering(d);
+    $('#sn-what').textContent = !c ? 'Tot el que hi havia abans d’aquesta data passarà a «Anteriors». No s’esborra res.'
+      : past ? `És una temporada passada: l’actual continua sent ${c.id}. Hi constaran els mateixos músics que a ${near.id}.`
+      : d > TODAY ? `És una temporada propera: serà l’actual a partir del ${fmtFull(d)}. Fins llavors ho continua sent ${c.id}.`
+      : `Passarà a ser l’actual i ${c.id} quedarà tancada: es podrà consultar però no passar-hi llista. No s’esborra res.`;
+    const key = past ? '' : (near ? near.id : '-');
+    if (key === lastKey) return; lastKey = key;
+    const us = past ? [] : seasonMusicians();
+    $('#sn-who').innerHTML = us.length ? `<div class="fl" style="margin-top:18px">Qui hi serà?</div><p class="s13 muted" style="margin:0 0 6px">Desmarca qui no toca aquesta temporada: no surt a les llistes, però conserva tot l’historial.</p>${SECTIONS.map(sc => { const l = us.filter(u => u.section === sc.id).sort(byInstrumentOrder(sc.id)); return l.length ? `<div class="s13 muted" style="margin:12px 0 2px;font-weight:700">${esc(sc.name)}</div>` + l.map(u => `<label class="ckrow"><input type="checkbox" class="sn-u" data-uid="${u.id}" ${!near || inSeasonU(u, near) ? 'checked' : ''}><span>${esc(u.name)}${u.instrument ? ` <span class="muted">· ${esc(u.instrument)}</span>` : ''}</span></label>`).join('') : ''; }).join('')}` : '';
+  };
+  inp.addEventListener('input', draw); inp.addEventListener('change', draw);
+  name.addEventListener('input', () => { typed = true; });
+  draw();
 }
 function seasonCreate() {
   const name = ($('#sn-name').value || '').trim(), start = $('#sn-start').value;
   if (!name || !start) { toast('Posa un nom i una data.'); return; }
   const L = seasonList();
   if (L.some(x => x.id === name)) { toast('Ja hi ha una temporada amb aquest nom.'); return; }
-  if (L[0] && start <= L[0].start) { toast('La data ha de ser posterior a l’inici de ' + L[0].id + '.'); return; }
+  if (L.some(x => x.start === start)) { toast('Ja hi ha una temporada que comença aquest dia.'); return; }
+  const c = seasonCurrent(), past = !!c && start < c.start, near = seasonCovering(start);
   const arr = L.slice();
   if (!arr.length && (S.sessions.length || S.projects.length)) arr.push({ id: 'Anteriors', start: '0000-01-01' });
+  const prev = arr.map(x => x.id), keep = new Set($$('.sn-u').filter(b => b.checked).map(b => b.dataset.uid));
   arr.push({ id: name, start });
-  const prev = arr.slice(0, -1).map(x => x.id), keep = new Set($$('.sn-u').filter(b => b.checked).map(b => b.dataset.uid));
   S.users.forEach(u => {
     if (!u.section || hasRole(u, 'director') || hasRole(u, 'admin')) return;
-    const was = Array.isArray(u.seasons) ? u.seasons : prev;
-    if (!inSeasonU(u, L[0] || undefined) && Array.isArray(u.seasons)) return;   // ja no hi era: continua fora
-    u.seasons = keep.has(u.id) || !$$('.sn-u').length ? was.concat(name) : was.slice();
+    const list = Array.isArray(u.seasons) ? u.seasons : null;
+    let inNew;
+    if (past) inNew = !list || list.includes(near.id);
+    else inNew = u.active !== false ? keep.has(u.id) : false;
+    if (!list && inNew) return;   // sense llista = ja hi és a totes
+    const was = list || prev;
+    u.seasons = inNew ? was.concat(name) : was.slice();
   });
-  S.config.seasons = arr; ui.season = name; ACC.season = null; ui.calProj = 'all'; ui.statsProj = 'all';
+  S.config.seasons = arr; ui.season = null; ACC.season = null; ui.calProj = 'all'; ui.statsProj = 'all';
   save(); closeSheet(); render(); toast('Temporada ' + name + ' creada.');
+}
+function seasonRemove(id) {
+  if (!can.appConfig()) return;
+  const L = seasonList(), i = L.findIndex(y => y.id === id), x = L[i]; if (!x || L.length < 2) return;
+  const to = L[i + 1] || L[i - 1];
+  S.users.forEach(u => { if (Array.isArray(u.seasons) && u.seasons.includes(x.id)) u.seasons = [...new Set(u.seasons.map(v => v === x.id ? to.id : v))]; });
+  S.config.seasons = L.filter(y => y !== x); ui.season = null; ACC.season = null; ui.calProj = 'all'; ui.statsProj = 'all';
+  save(); seasonManageSheet(); render(); toast('Temporada ' + x.id + ' treta.');
 }
 /*SEASONS-END*/
 
@@ -3115,21 +3152,23 @@ function seasonManageSheet() {
   if (!can.appConfig()) return;
   const L = seasonList();
   sheet({ title: 'Temporades',
-    body: L.length ? `<ul class="picklist">${L.map((x, i) => { const end = i === 0 ? 'en curs' : fmtFull(dayBefore(seasonEnd(x))); const st = fmtFull(x.start);
-      return `<li><button data-act="season-edit" data-id="${esc(x.id)}"><span style="display:flex;flex-direction:column;align-items:flex-start"><span>${esc(x.id)}</span><span class="s13 muted">${st ? st + ' – ' : 'Fins al ' }${end}</span></span><span class="muted" style="display:grid;place-items:center;width:36px;height:36px">${ico('pen', 18)}</span></button></li>`; }).join('')}</ul>` : '<p class="muted">Encara no hi ha temporades: tot compta com una de sola. Quan en creïs una, el que hi ha ara passa a «Anteriors».</p>',
+    body: L.length ? `<ul class="picklist">${L.map((x, i) => { const end = i === 0 ? '' : fmtFull(dayBefore(seasonEnd(x))); const st = fmtFull(x.start);
+      return `<li><button data-act="season-edit" data-id="${esc(x.id)}"><span style="display:flex;flex-direction:column;align-items:flex-start"><span>${esc(x.id)}</span><span class="s13 muted">${seasonState(x)} · ${!st ? 'fins al ' + end : end ? st + ' – ' + end : 'des del ' + st}</span></span><span class="muted" style="display:grid;place-items:center;width:36px;height:36px">${ico('pen', 18)}</span></button></li>`; }).join('')}</ul>` : '<p class="muted">Encara no hi ha temporades: tot compta com una de sola. Quan en creïs una, el que hi ha ara passa a «Anteriors».</p>',
     foot: `<button class="btn p" data-act="season-new" style="width:100%">Nova temporada</button>` });
 }
 function seasonEditSheet(id) {
   const L = seasonList(), x = L.find(y => y.id === id); if (!x || !can.appConfig()) return;
   const first = x === L[L.length - 1] && x.start < '1000';
   sheet({ title: 'Edita la temporada',
-    body: `<div class="fl">Nom</div><input class="inp" id="se-name" value="${esc(x.id)}" autocomplete="off">${first ? '<p class="s13 muted" style="margin:12px 0 0">Comprèn tot el que hi havia abans de la primera temporada.</p>' : `<div class="fl" style="margin-top:14px">Comença el dia</div><input class="inp" id="se-start" type="date" value="${esc(x.start)}">`}`,
+    body: `<div class="fl">Nom</div><input class="inp" id="se-name" value="${esc(x.id)}" autocomplete="off">${first ? '<p class="s13 muted" style="margin:12px 0 0">Comprèn tot el que hi havia abans de la primera temporada.</p>' : `<div class="fl" style="margin-top:14px">Comença el dia</div><input class="inp" id="se-start" type="date" value="${esc(x.start)}">`}${L.length > 1 && !first ? `<button class="btn s" id="se-del" style="width:100%;margin-top:22px">Treu aquesta temporada</button><p class="s13 muted" id="se-delh" style="margin:8px 0 0">No s’esborra cap dada: les sessions i projectes passen a la temporada veïna.</p>` : ''}`,
     foot: `<span class="spacer"></span><button class="btn" data-act="season-manage">Enrere</button><button class="btn btn-primary" data-act="sheet-save">Desa</button>` });
+  const del = $('#se-del');
+  if (del) del.addEventListener('click', () => { if (!del.dataset.sure) { del.dataset.sure = '1'; del.textContent = 'Toca un altre cop per treure-la'; return; } seasonRemove(x.id); });
   sheetSave = () => {
-    const name = $('#se-name').value.trim(), start = first ? x.start : $('#se-start').value, i = L.indexOf(x), newer = L[i - 1], older = L[i + 1];
+    const name = $('#se-name').value.trim(), start = first ? x.start : $('#se-start').value;
     if (!name || !start) { toast('Posa un nom i una data.'); return false; }
     if (L.some(y => y !== x && y.id === name)) { toast('Ja hi ha una temporada amb aquest nom.'); return false; }
-    if ((newer && start >= newer.start) || (older && start <= older.start)) { toast('La data ha de quedar entre les temporades veïnes.'); return false; }
+    if (L.some(y => y !== x && y.start === start)) { toast('Ja hi ha una temporada que comença aquest dia.'); return false; }
     if (ui.season === x.id) ui.season = name; if (ACC.season === x.id) ACC.season = name;
     S.users.forEach(u => { if (Array.isArray(u.seasons)) u.seasons = u.seasons.map(v => v === x.id ? name : v); });
     x.id = name; x.start = start; S.config.seasons = S.config.seasons.slice(); save(); toast('Temporada actualitzada.'); return true;
@@ -3337,7 +3376,7 @@ function userSheet(x) {
       feePaid: canFee() && $('#u-fee') ? $('#u-fee').checked : (typeof x.feePaid === 'boolean' ? x.feePaid : null),
     };
     if (seaBox && !staffOnly) { rec.seasons = $$('#u-sea .pick').filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.sea); }
-    else if (isNewUser && seasonsOn() && seasonCurrent() && !staffOnly) rec.seasons = [seasonCurrent().id];
+    else if (isNewUser && seasonsOn() && seasonCurrent() && !staffOnly) rec.seasons = seasonList().filter(t => t.start >= seasonCurrent().start).map(t => t.id);
     if (isNewUser) {
       const un = $('#u-user').value.trim().toLowerCase();
       const pw = $('#u-pass').value.trim();
