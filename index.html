@@ -888,6 +888,12 @@ button.btn[style*="height:40px"]{height:44px!important}
 .accmv .s{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:12px;color:var(--ink2)}
 .accmv .pj{height:19px;padding:0 8px;font-size:11px}
 .accc{background:#fff;border-radius:20px;padding:0 14px;margin-top:8px}
+.accbal-b{display:flex;justify-content:space-between;align-items:center;width:100%;min-height:44px;margin:6px 0 -8px;border-top:1px solid rgba(255,255,255,.18);color:inherit;font-size:14px;font-weight:600;text-align:left}
+.accbal-b .accch,.accbal-b .accch svg{color:#fff;stroke:#fff;opacity:1}
+.accbal{background:#fff;color:var(--ink);border-radius:16px;padding:2px 14px;margin-top:12px}
+.accbal-r{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:10px 0;font-size:16px}.accbal-r+.accbal-r{border-top:1px solid var(--rule)}
+.accbal-r.net{font-weight:700}.accbal-r.net b{font-size:20px}
+@media (min-width:900px){.accbal{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:24px;padding:2px 18px}.accbal-r{flex-direction:column;align-items:flex-start;gap:4px}.accbal-r+.accbal-r{border-top:0}.accbal-r b{font-size:20px}}
 .acc2c{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:36px;align-items:start}
 .accq{margin:16px 0 4px;border-radius:24px;padding:0 18px;height:48px}
 .accmore{display:block;width:100%;height:46px;border-radius:23px;border:1.5px solid var(--rule);text-align:center;font-weight:700;margin:10px 0 4px}
@@ -2135,6 +2141,12 @@ function accList(L) {
   const rows = !v.length ? '<div class="accc"><div class="accmv"><div class="m">Cap moviment</div></div></div>' : dk ? `<div class="acc2c">${box(v.slice(0, h))}${v.length > h ? box(v.slice(h)) : ''}</div>` : box(v);
   return `${rows}${l.length > n ? '<button class="accmore" data-acc="more">Carrega’n més</button>' : ''}`;
 }
+/** Balanç de la temporada triada, desplegable dins la targeta del saldo. */
+function accBalance(L, sea) {
+  const inc = accSum(L.filter(m => m.amount > 0)), out = accSum(L.filter(m => m.amount < 0)), net = Math.round((inc + out) * 100) / 100, o = !!ACC.balOpen;
+  const row = (t, v, c) => `<div class="accbal-r ${c}"><span>${t}</span><b class="${v > 0 ? 'aok' : v < 0 ? 'ano' : ''}">${accSg(v)}</b></div>`;
+  return `<button class="accbal-b" data-acc="bal" aria-expanded="${o}" aria-label="Balanç de la temporada ${esc(sea)}"><span>Balanç de la temporada</span><span class="accch ${o ? 'up' : ''}">${accIc.d}</span></button>${o ? `<div class="accbal">${row('Ingressos', inc, '')}${row('Despeses', out, '')}${row('Saldo net', net, 'net')}</div>` : ''}`;
+}
 function viewAccounts() {
   accInit();
   if (!accOK(me())) return '<div class="accl"><b>Zona restringida</b><br>Només la Junta i l’administració poden veure els comptes.</div>';
@@ -2160,7 +2172,7 @@ function viewAccounts() {
   // Mòbil: un bloc sota l'altre; ordinador: de costat
   const cards = dk ? `<div class="dk2 eq"><div>${projH}${gp || none}</div><div>${othH}${oth}</div></div>` : `${projH}${gp || none}${othH}${oth}`;
   return `<div class="acc"><div class="acchd"><h1 class="title">Comptes</h1><button class="btn p sm" data-acc="new">+ Moviment</button></div>${note}
-    <div class="acchead"><div class="accrow"><small>Saldo disponible</small><button class="chip accchip" data-acc="sea" aria-label="Temporada ${esc(sea)}. Canvia-la">${esc(sea)} ${chv('color:#fff')}</button></div><div class="accbig">${accEur(bal)}</div></div>
+    <div class="acchead"><div class="accrow"><small>Saldo disponible</small><button class="chip accchip" data-acc="sea" aria-label="Temporada ${esc(sea)}. Canvia-la">${esc(sea)} ${chv('color:#fff')}</button></div><div class="accbig">${accEur(bal)}</div>${accBalance(L, sea)}</div>
     ${pbox}${cards}
     <div class="h">Últims moviments</div><div class="hr2"></div>
     <input class="inp accq" type="search" data-acc-q placeholder="Cerca per concepte" value="${esc(ACC.q)}" aria-label="Cerca per concepte">
@@ -2335,6 +2347,7 @@ document.addEventListener('click', e => {
     case 'reload': accLoad(); return render();
     case 'mode': ACC.mode = el.dataset.v; ACC.sub = null; return render();
     case 'sub': ACC.sub = ACC.sub === el.dataset.k ? null : el.dataset.k; return render();
+    case 'bal': ACC.balOpen = !ACC.balOpen; return render();
     case 'more': ACC.n += 5; return render();
     case 'det': return accDetail(id);
     case 'edit': return accEdit(id);
