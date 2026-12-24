@@ -1388,12 +1388,30 @@ const seasonClosed = () => { const x = seasonSel(), c = seasonCurrent(); return 
 const seasonState = x => { const c = seasonCurrent(); return x.id === c.id ? 'Actual' : x.start > c.start ? 'Propera' : 'Tancada'; };
 const inSelSeason = d => { const x = seasonSel(); return !x || (d >= x.start && d < seasonEnd(x)); };
 const projFirstDate = p => { const ss = S.sessions.filter(s => (s.projIds || []).includes(p.id)).map(s => s.date).sort(); return p.from || ss[0] || TODAY; };
-const projSeason = p => seasonOfDate(projFirstDate(p));
+// Si la data d'inici cau fora de totes les temporades, mana la de les sessions: així el projecte no desapareix del calendari
+const projSeason = p => seasonOfDate(projFirstDate(p)) || S.sessions.filter(x => (x.projIds || []).includes(p.id)).map(x => x.date).sort().map(seasonOfDate).find(Boolean) || null;
 const seasonProjects = () => { const x = seasonSel(); return x ? S.projects.filter(p => projSeason(p) === x) : S.projects; };
 /** Projectes que es poden triar en crear o editar una sessió: els de la temporada actual (i els ja triats). */
 // El mateix nom es pot repetir (cada any hi ha Cavalcada) mentre les dates no coincideixin
 const projRange = p => { const ss = S.sessions.filter(x => (x.projIds || []).includes(p.id)).map(x => x.date).sort();
   const a = p.from || ss[0] || p.to || '', b = p.to || ss[ss.length - 1] || p.from || ''; return a ? { a, b: b < a ? a : b } : null; };
+/* Límits de dates: el projecte dins d'una temporada, les sessions dins del projecte */
+const seasonSpan = t => { const end = seasonEnd(t); return [t.start, dayBefore(end < '9999' ? end : (+t.start.slice(0, 4) + 1) + t.start.slice(4))]; };
+const projsSpan = ids => { const L = ids.map(id => S.projects.find(p => p.id === id)).filter(Boolean);
+  return [L.length && L.every(p => p.from) ? L.map(p => p.from).sort()[0] : '', L.length && L.every(p => p.to) ? L.map(p => p.to).sort().pop() : '']; };
+const dmyy = d => d.split('-').reverse().join('/');
+const spanText = (a, b) => a && b ? `del ${dmyy(a)} al ${dmyy(b)}` : a ? `a partir del ${dmyy(a)}` : `fins al ${dmyy(b)}`;
+const projDatesError = (p, from, to, isNew) => {
+  if (!isNew && from === (p.from || '') && to === (p.to || '')) return '';   // les dates que ja hi eren no bloquegen altres canvis
+  if (seasonsOn() && (from || to)) {
+    const t = isNew ? seasonSel() : seasonOfDate(from || to);
+    if (!t) return 'Aquestes dates no són de cap temporada';
+    const [a, b] = seasonSpan(t);
+    if ([from, to].some(d => d && (d < a || d > b))) return `Temporada ${t.id}: ${spanText(a, b)}`;
+  }
+  const out = isNew ? 0 : S.sessions.filter(x => (x.projIds || []).includes(p.id) && ((from && x.date < from) || (to && x.date > to))).length;
+  return out ? `Hi ha ${out} ${out === 1 ? 'sessió' : 'sessions'} fora d’aquestes dates` : '';
+};
 const sameName = (a, b) => normText(a).trim() === normText(b).trim();
 const projLabel = p => S.projects.some(x => x.id !== p.id && sameName(x.name, p.name)) && projRange(p) ? `${p.name} ${projRange(p).a.slice(0, 4)}` : p.name;
 // En una sessió només s'ofereixen els projectes de la temporada de la seva data
@@ -1906,7 +1924,9 @@ function arxEnsure(demo, ses) {
   if (arx.ready && (arx.token !== ses.token || arx.sig !== arxSig())) arxSend();
 }
 const arxSig = () => arxRol(me()) + '|' + S.sessions.map(x => x.date + (x.projIds || []).join('.')).join() + '|' + seasonList().map(x => x.id + x.start).join() + '|' + S.projects.map(p => [p.id, p.name, p.color, p.repertoire || '', p.from || '', p.to || '', piecesOf(p).map(x => x.arxId).join('.')].join('~')).join(',');
-const arxYear = p => Number(String(p.from || S.sessions.filter(s => (s.projIds || []).includes(p.id)).map(s => s.date).sort()[0] || '').slice(0, 4)) || null;
+// L'any de la carpeta: el de la data d'inici; si aquesta cau fora de totes les temporades, el de les sessions
+const arxYear = p => { const ses = S.sessions.filter(x => (x.projIds || []).includes(p.id)).map(x => x.date).sort()[0];
+  const d = p.from && (!ses || seasonOfDate(p.from)) ? p.from : ses || p.from || ''; return Number(String(d).slice(0, 4)) || null; };
 function arxSend() {
   if (!arx.layer || !arx.want || !window.__ARX_IN) return;
   arx.token = arx.want.session.token;
@@ -3514,10 +3534,16 @@ function projSheet(p) {
     b.setAttribute('aria-pressed', String(!on));
   });
   const dirP = dirOnly() && !isNew;
+  if (isNew && seasonsOn() && seasonSel()) {
+    const [a, b] = seasonSpan(seasonSel());
+    ['#p-from', '#p-to'].forEach(q => { $(q).min = a; $(q).max = b; });
+    $('#p-to').closest('.row2').insertAdjacentHTML('afterend', `<p class="s13 muted" style="margin:6px 0 0">Temporada ${esc(seasonSel().id)}: ${spanText(a, b)}</p>`);
+  }
   sheetSave = () => {
     if (dirP) {
       const f = $('#p-from').value, t = $('#p-to').value;
       if (f && t && t < f) { toast('Revisa les dates'); return false; }
+      const de = projDatesError(p, f, t, false); if (de) { toast(de); return false; }
       const k = S.projects.findIndex(x => x.id === p.id);
       if (k >= 0) S.projects[k] = { ...S.projects[k], from: f, to: t, pieces: pcs.map(x => ({ id: x.id, name: x.name, ...(x.arxId ? { arxId: x.arxId } : {}), ...(x.composer ? { composer: x.composer } : {}), ...(x.note ? { note: x.note } : {}) })) };
       save(); return true;
@@ -3525,6 +3551,7 @@ function projSheet(p) {
     const name = $('#p-name').value.trim();
     if (!name) { setTab('d'); toast('Falta el títol'); const n = $('#p-name'); if (n) n.focus(); return false; }
     if ($('#p-from').value && $('#p-to').value && $('#p-to').value < $('#p-from').value) { setTab('d'); toast('La data final és abans de la inicial'); return false; }
+    const de = projDatesError(p, $('#p-from').value, $('#p-to').value, isNew); if (de) { setTab('d'); toast(de); return false; }
     const twins = S.projects.filter(x => x.id !== p.id && sameName(x.name, name));
     if (twins.length) {
       const f = $('#p-from').value || $('#p-to').value, t = $('#p-to').value || f;
@@ -3894,6 +3921,15 @@ function sessionSheet(s, pid, st) {
     if (on) set.delete(v); else set.add(v);
     b.setAttribute('aria-pressed', String(!on));
   });
+  $('#s-date').closest('.field').insertAdjacentHTML('beforeend', '<small id="s-span"></small>');
+  const showSpan = () => {
+    const [a, b] = projsSpan([...chosen]);
+    $('#s-span').textContent = a || b ? `Dates del projecte: ${spanText(a, b)}` : '';
+    if (isNew && pid) { $('#s-date').min = a; $('#s-date').max = b; }
+  };
+  $('#s-projs').addEventListener('click', () => setTimeout(showSpan));
+  $('#s-date').addEventListener('change', () => setTimeout(showSpan));
+  showSpan();
   $('#s-date').addEventListener('change', e => {
     if (isNew) { const ok = sesProjects(e.target.value).map(p => p.id); [...chosen].forEach(id => { if (!ok.includes(id)) chosen.delete(id); }); if (!chosen.size && ok[0]) chosen.add(ok[0]); }
     $('#s-projs').innerHTML = sesProjects(e.target.value, chosen).map(p => projPick(p, chosen)).join(''); });
@@ -3927,6 +3963,9 @@ function sessionSheet(s, pid, st) {
     const date = $('#s-date').value;
     if (!date) { toast('Falta la data'); return false; }
     if (!chosen.size) { toast('Tria almenys un projecte'); return false; }
+    const [lo, hi] = projsSpan([...chosen]);
+    const moved = isNew || date !== s.date || [...chosen].sort().join() !== [...(s.projIds || [])].sort().join();
+    if (moved && ((lo && date < lo) || (hi && date > hi))) { toast(`La data ha de ser ${spanText(lo, hi)}`); return false; }
     if ($('#s-call')) ext.call = $('#s-call').value;
     if ($('#s-sound')) ext.sound = $('#s-sound').value;
     if ($('#s-cplace')) ext.cplace = $('#s-cplace').value;
@@ -3975,6 +4014,7 @@ function repeatSheet(pid) {
   };
   const isOn = x => x in chosenDates ? chosenDates[x] : !isHoliday(x);
   const drawDates = () => { const L = rDates(); $('#r-dates').innerHTML = L.length ? L.map(x => `<button type="button" class="pick" data-d="${x}" aria-pressed="${isOn(x)}">${fmtD(x, { day: 'numeric', month: 'short' })}${isHoliday(x) ? ' · festiu' : ''}</button>`).join('') : '<span class="s13 muted">Tria «Des de» i «Fins a».</span>'; };
+  ['#r-from', '#r-to'].forEach(q => { const p = S.projects.find(x => x.id === pid); if (p) { $(q).min = p.from || ''; $(q).max = p.to || ''; } });
   ['#r-wd', '#r-from', '#r-to'].forEach(q => $(q).addEventListener('change', drawDates));
   $('#r-dates').addEventListener('click', e => { const b = e.target.closest('[data-d]'); if (!b) return; chosenDates[b.dataset.d] = !isOn(b.dataset.d); b.setAttribute('aria-pressed', chosenDates[b.dataset.d]); });
   drawDates();
@@ -3982,6 +4022,7 @@ function repeatSheet(pid) {
     const p = S.projects.find(x => x.id === pid);
     const from = $('#r-from').value, to = $('#r-to').value, wd = Number($('#r-wd').value);
     if (!p || !from || !to || to < from) { toast('Revisa les dates'); return false; }
+    if ((p.from && from < p.from) || (p.to && to > p.to)) { toast(`Les dates han de ser ${spanText(p.from, p.to)}`); return false; }
     const time = $('#r-time').value, end = $('#r-end').value, place = $('#r-place').value;
     if (badTimes(time, end)) { toast('El final ha de ser després de l’inici'); return false; }
     const dates = rDates().filter(isOn);
@@ -4685,9 +4726,23 @@ function wireSheetDrag(root) {
 }
 /** Els camps de data i d'hora dels fulls es mostren com una caixa pròpia (el valor ben escrit i una icona) amb el selector natiu a sobre,
  *  perquè es vegin igual a tots els mòbils i encaixin amb la resta de camps. El valor segueix sent el del camp original. */
+function typedTime(inp) {
+  const v = inp.value;
+  Object.assign(inp, { type: 'text', inputMode: 'numeric', maxLength: 5, placeholder: 'hh:mm', autocomplete: 'off' });
+  inp.dataset.time = '1'; inp.value = v;
+  const fix = () => {
+    const raw = inp.value.trim(); if (!raw) return;
+    const m = raw.match(/^(\d{1,2})(?:[:.h ]?(\d{2}))?h?$/i), h = m ? +m[1] : 99, min = m && m[2] ? +m[2] : 0;
+    if (h > 23 || min > 59) { inp.value = ''; toast('Hora no vàlida. Escriu-la així: 21:30'); return; }
+    inp.value = `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+  };
+  inp.addEventListener('change', fix); inp.addEventListener('blur', fix);
+  inp.addEventListener('focus', () => inp.select());
+}
 function enhanceFields(root) {
   root.querySelectorAll('input[type=date],input[type=time]').forEach(inp => {
-    if (inp.closest('.dfield')) return;
+    if (inp.closest('.dfield') || inp.dataset.time) return;
+    if (inp.type === 'time' && matchMedia('(hover: hover) and (pointer: fine)').matches) return typedTime(inp);
     const isDate = inp.type === 'date', optional = ['p-from', 'p-to', 's-call', 's-sound'].includes(inp.id);
     const wrap = document.createElement('div'); wrap.className = 'dfield';
     const txt = document.createElement('span'); txt.className = 'dv';
